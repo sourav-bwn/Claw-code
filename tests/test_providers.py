@@ -152,7 +152,38 @@ class GeminiTests(unittest.TestCase):
         self.assertEqual(sent["params"]["key"], "secret")
         self.assertIn("gemini-x", sent["url"])
         roles = [c["role"] for c in sent["json"]["contents"]]
-        self.assertEqual(roles, ["model", "user", "model"])
+        self.assertEqual(roles, ["user", "model"])
+
+    def test_system_message_goes_to_system_instruction(self):
+        with mock.patch.object(web_app.httpx, "AsyncClient", RecordingClient):
+            run(web_app.generate_gemini_response(MESSAGES, "gemini-x", "secret"))
+        payload = RecordingClient.last["json"]
+        self.assertEqual(
+            payload["systemInstruction"], {"parts": [{"text": "be brief"}]}
+        )
+        self.assertNotIn(
+            "be brief",
+            [c["parts"][0]["text"] for c in payload["contents"]],
+            "a system message must not also be sent as a turn",
+        )
+
+    def test_system_prompt_argument_goes_to_system_instruction(self):
+        with mock.patch.object(web_app.httpx, "AsyncClient", RecordingClient):
+            run(
+                web_app.generate_gemini_response(
+                    MESSAGES, "gemini-x", "secret", system_prompt="you are terse"
+                )
+            )
+        payload = RecordingClient.last["json"]
+        self.assertEqual(
+            payload["systemInstruction"], {"parts": [{"text": "you are terse"}]}
+        )
+
+    def test_no_system_instruction_without_a_system_prompt(self):
+        plain = [{"role": "user", "content": "hello"}]
+        with mock.patch.object(web_app.httpx, "AsyncClient", RecordingClient):
+            run(web_app.generate_gemini_response(plain, "gemini-x", "secret"))
+        self.assertNotIn("systemInstruction", RecordingClient.last["json"])
 
 
 if __name__ == "__main__":
