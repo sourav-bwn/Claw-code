@@ -176,7 +176,9 @@ async def generate_response(
     elif provider == "gemini":
         api_key = os.environ.get("GEMINI_API_KEY")
         if api_key:
-            return await generate_gemini_response(messages, model, api_key)
+            return await generate_gemini_response(
+                messages, model, api_key, system_prompt
+            )
         return "⚠️ Set GEMINI_API_KEY to use Gemini"
     else:
         return await generate_ollama_response(messages, model)
@@ -296,10 +298,18 @@ async def generate_openai_response(messages, model, api_key, system_prompt=None)
         return f"⚠️ OpenAI error: {response.status_code}"
 
 
-async def generate_gemini_response(messages, model, api_key):
+async def generate_gemini_response(messages, model, api_key, system_prompt=None):
     async with httpx.AsyncClient(timeout=60.0) as client:
+        # Gemini takes instructions in systemInstruction, not as a turn: a
+        # system message sent as role "model" reads as something the model
+        # already said.
+        system_text = system_prompt or ""
         contents = []
         for msg in messages:
+            if msg["role"] == "system":
+                if not system_text:
+                    system_text = msg["content"]
+                continue
             contents.append(
                 {
                     "role": "user" if msg["role"] == "user" else "model",
@@ -307,10 +317,17 @@ async def generate_gemini_response(messages, model, api_key):
                 }
             )
 
+        payload = {
+            "contents": contents,
+            "generationConfig": {"maxOutputTokens": 4096},
+        }
+        if system_text:
+            payload["systemInstruction"] = {"parts": [{"text": system_text}]}
+
         response = await client.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             params={"key": api_key},
-            json={"contents": contents, "generationConfig": {"maxOutputTokens": 4096}},
+            json=payload,
         )
 
         if response.status_code == 200:
