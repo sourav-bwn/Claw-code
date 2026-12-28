@@ -106,6 +106,27 @@ cd docker
 docker-compose up
 ```
 
+### Tests
+
+The suite runs offline: provider calls go to a fake HTTP client, the MCP server
+is driven with a fake stdin, and no API key or network connection is needed.
+
+```bash
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests
+```
+
+What is covered:
+
+| Module | Covers |
+| --- | --- |
+| `tests/test_web_app.py` | The home route |
+| `tests/test_api.py` | Session and chat routes, provider fallbacks, the Ollama paths, health and the model list |
+| `tests/test_providers.py` | The Claude, OpenAI and Gemini calls: response parsing, error strings, request shape |
+| `tests/test_mcp_server.py` | The MCP server: dispatch, error codes, resources, and the stdin/stdout loop |
+
+CI runs the same command on every push and pull request.
+
 ## 📂 Project Structure
 
 ```
