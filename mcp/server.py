@@ -14,6 +14,10 @@ from abc import ABC, abstractmethod
 VERSION = "1.0.0"
 
 
+class JsonRpcParseError(Exception):
+    """A line that is not valid JSON. Answered with -32700, not a hang-up."""
+
+
 @dataclass
 class MCPRequest:
     jsonrpc: str = "2.0"
@@ -174,14 +178,17 @@ class UclawMCPServer:
 
         try:
             data = json.loads(line.strip())
-            return MCPRequest(
-                jsonrpc=data.get("jsonrpc", "2.0"),
-                id=data.get("id"),
-                method=data.get("method", ""),
-                params=data.get("params"),
-            )
-        except json.JSONDecodeError:
-            return None
+        except json.JSONDecodeError as exc:
+            # One bad line used to end the session: a client that logged to the
+            # same stream would silently lose the server.
+            raise JsonRpcParseError(str(exc)) from exc
+
+        return MCPRequest(
+            jsonrpc=data.get("jsonrpc", "2.0"),
+            id=data.get("id"),
+            method=data.get("method", ""),
+            params=data.get("params"),
+        )
 
     async def write_message(self, response: MCPResponse):
         print(json.dumps(asdict(response)), flush=True)
@@ -190,7 +197,17 @@ class UclawMCPServer:
         initialized = False
 
         while True:
-            request = await self.read_message()
+            try:
+                request = await self.read_message()
+            except JsonRpcParseError:
+                await self.write_message(
+                    MCPResponse(
+                        id=None,
+                        error={"code": -32700, "message": "Parse error"},
+                    )
+                )
+                continue
+
             if request is None:
                 break
 
