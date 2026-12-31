@@ -28,6 +28,8 @@ except ImportError:
 
 
 class UclawCLI:
+    OLLAMA_HOST = "http://localhost:11434"
+
     def __init__(self, provider: str = "ollama", model: Optional[str] = None):
         self.provider = provider
         self.model = model or self._get_default_model()
@@ -64,15 +66,18 @@ class UclawCLI:
                 print("⚠️ OpenAI not available. Install: pip install openai")
 
     def check_ollama(self) -> bool:
-        """Check if Ollama is running"""
+        """Check if Ollama is running.
+
+        Uses the same HTTP client the chat calls use: shelling out to curl made
+        the CLI report "Ollama is not running" on any machine without the curl
+        binary, even when Ollama was up.
+        """
         try:
-            result = subprocess.run(
-                ["curl", "-s", "http://localhost:11434/api/tags"],
-                capture_output=True,
-                timeout=5,
-            )
-            return result.returncode == 0
-        except:
+            import httpx
+
+            response = httpx.get(f"{self.OLLAMA_HOST}/api/tags", timeout=5.0)
+            return response.status_code == 200
+        except Exception:
             return False
 
     def install_ollama_model(self, model: str) -> bool:
@@ -121,7 +126,7 @@ Then restart Uclaw!"""
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
                 response = await client.post(
-                    "http://localhost:11434/api/chat",
+                    f"{self.OLLAMA_HOST}/api/chat",
                     json={
                         "model": self.model,
                         "messages": ollama_messages,
@@ -150,18 +155,24 @@ Then restart Uclaw!"""
             for m in self.messages
         ]
 
-        message = self.anthropic_client.messages.create(
-            model=self.model, messages=anthropic_messages, max_tokens=4096
-        )
+        try:
+            message = self.anthropic_client.messages.create(
+                model=self.model, messages=anthropic_messages, max_tokens=4096
+            )
+        except Exception as e:
+            return f"Error calling Anthropic: {e}"
 
         assistant_message = message.content[0].text
         self.messages.append({"role": "assistant", "content": assistant_message})
         return assistant_message
 
     async def _chat_openai(self, stream: bool) -> str:
-        response = self.openai_client.chat.completions.create(
-            model=self.model, messages=self.messages, stream=False
-        )
+        try:
+            response = self.openai_client.chat.completions.create(
+                model=self.model, messages=self.messages, stream=False
+            )
+        except Exception as e:
+            return f"Error calling OpenAI: {e}"
 
         assistant_message = response.choices[0].message.content
         self.messages.append({"role": "assistant", "content": assistant_message})
@@ -180,16 +191,21 @@ Then restart Uclaw!"""
             )
 
         api_key = os.environ.get("GEMINI_API_KEY", "")
+        if not api_key:
+            return "Error: set GEMINI_API_KEY to use Gemini"
 
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
-                params={"key": api_key},
-                json={
-                    "contents": contents,
-                    "generationConfig": {"maxOutputTokens": 4096},
-                },
-            )
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+                    params={"key": api_key},
+                    json={
+                        "contents": contents,
+                        "generationConfig": {"maxOutputTokens": 4096},
+                    },
+                )
+        except Exception as e:
+            return f"Error connecting to Gemini: {e}"
 
         if response.status_code == 200:
             data = response.json()
@@ -206,7 +222,7 @@ Then restart Uclaw!"""
         if self.provider == "ollama" and self.check_ollama():
             import httpx
 
-            response = httpx.get("http://localhost:11434/api/tags")
+            response = httpx.get(f"{self.OLLAMA_HOST}/api/tags")
             models = response.json().get("models", [])
             print("\n📦 Installed Ollama Models:")
             for m in models:
