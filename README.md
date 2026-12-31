@@ -124,6 +124,7 @@ What is covered:
 | `tests/test_api.py` | Session and chat routes, provider fallbacks, the Ollama paths, health and the model list |
 | `tests/test_providers.py` | The Claude, OpenAI and Gemini calls: response parsing, error strings, request shape |
 | `tests/test_mcp_server.py` | The MCP server: dispatch, error codes, resources, and the stdin/stdout loop |
+| `tests/test_cli.py` | The CLI: provider defaults, the Ollama probe, chat routing and the error paths |
 
 CI runs the same command on every push and pull request.
 
