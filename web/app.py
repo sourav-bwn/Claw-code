@@ -19,6 +19,33 @@ class Settings:
 settings = Settings()
 sessions: Dict[str, Dict[str, Any]] = {}
 
+# Sessions live in memory, so they need a ceiling: every chat with a new id used
+# to add one that was never removed. The least recently used go first.
+MAX_SESSIONS = 100
+
+
+def _prune_sessions():
+    if len(sessions) <= MAX_SESSIONS:
+        return
+    by_age = sorted(sessions.items(), key=lambda item: item[1].get("updated_at", ""))
+    for session_id, _ in by_age[: len(sessions) - MAX_SESSIONS]:
+        sessions.pop(session_id, None)
+
+
+def _new_session(session_id, model, provider, system_prompt=None):
+    now = datetime.now().isoformat()
+    sessions[session_id] = {
+        "id": session_id,
+        "created_at": now,
+        "updated_at": now,
+        "model": model,
+        "provider": provider,
+        "messages": [],
+        "system_prompt": system_prompt,
+    }
+    _prune_sessions()
+    return sessions[session_id]
+
 
 class ChatRequest(BaseModel):
     message: str
@@ -78,14 +105,7 @@ async def create_session(
     model: Optional[str] = "llama3.2", provider: Optional[str] = "ollama"
 ):
     session_id = str(uuid.uuid4())
-    sessions[session_id] = {
-        "id": session_id,
-        "created_at": datetime.now().isoformat(),
-        "model": model,
-        "provider": provider,
-        "messages": [],
-        "system_prompt": None,
-    }
+    _new_session(session_id, model, provider)
     return {
         "id": session_id,
         "model": model,
@@ -109,16 +129,10 @@ async def chat(request: ChatRequest):
     model = request.model or "llama3.2"
 
     if session_id not in sessions:
-        sessions[session_id] = {
-            "id": session_id,
-            "created_at": datetime.now().isoformat(),
-            "model": model,
-            "provider": provider,
-            "messages": [],
-            "system_prompt": request.system_prompt,
-        }
+        _new_session(session_id, model, provider, request.system_prompt)
 
     session = sessions[session_id]
+    session["updated_at"] = datetime.now().isoformat()
     session["messages"].append(
         {
             "role": "user",
